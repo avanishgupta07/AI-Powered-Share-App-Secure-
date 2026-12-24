@@ -6,6 +6,13 @@ services:
     volumes:
       - quicksend_data:/app/data
     environment:
+      DB_MODE: ${DB_MODE:-sqlite}
+      STORAGE_MODE: ${STORAGE_MODE:-local}
+      DATABASE_URL: ${DATABASE_URL:-}
+      DATABASE_CA_BASE64: ${DATABASE_CA_BASE64:-}
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:-}
+      SUPABASE_BUCKET: ${SUPABASE_BUCKET:-quicksend-files}
       SCAN_MODE: ${SCAN_MODE:-demo}
       CLAM_HOST: clamav
       CLAM_PORT: 3310

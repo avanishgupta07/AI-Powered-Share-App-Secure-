@@ -10,7 +10,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function port(){const s=net.createServer();s.listen(0,'127.0.0.1');await once(s,'listening');const p=s.address().port;await new Promise(r=>s.close(r));return p;}
 async function setup(mode='demo'){
  const data=await mkdtemp(join(tmpdir(),'quicksend-e2e-')),p=await port(),clam=await port(),children=[];
- const env={...process.env,HOST:'127.0.0.1',PORT:String(p),DATA_DIR:data,SCAN_MODE:mode,CLAM_HOST:'127.0.0.1',CLAM_PORT:String(clam),AI_API_KEY:'',AI_MODEL:''};
+ const env={...process.env,HOST:'127.0.0.1',PORT:String(p),DATA_DIR:data,SCAN_MODE:mode,DB_MODE:'sqlite',STORAGE_MODE:'local',CLAM_HOST:'127.0.0.1',CLAM_PORT:String(clam),AI_API_KEY:'',AI_MODEL:''};
  let output='';
  const start=name=>{const c=spawn(process.execPath,['src/'+name+'.mjs'],{env,stdio:['ignore','pipe','pipe']});children.push(c);for(const fd of [c.stdout,c.stderr])fd.on('data',d=>output+=d.toString());return c;};
  const base='http://127.0.0.1:'+p;

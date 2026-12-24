@@ -7,8 +7,8 @@ if(!['sqlite','postgres'].includes(mode))throw Error('DB_MODE must be sqlite or 
 let pool,local;
 if(mode==='postgres'){
  ({pool}=await import('./postgres.mjs'));
- try{await pool.query('SELECT id FROM quicksend.sessions LIMIT 0');}
- catch(e){await pool.end();throw Error('PostgreSQL schema is missing or unavailable: '+(e.code||e.name));}
+ try{await pool.query('SELECT storage_backend FROM quicksend.files LIMIT 0');}
+ catch(e){await pool.end();throw Error('PostgreSQL schema/storage migration missing or unavailable: '+(e.code||e.name));}
 }else{
  local=new DatabaseSync(path.join(config.dir,'quicksend.sqlite'));
  local.exec(`
@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS sessions(
 );
 CREATE TABLE IF NOT EXISTS files(
  id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES sessions(id), name TEXT NOT NULL,
- size INTEGER NOT NULL, sha256 TEXT NOT NULL, ext TEXT NOT NULL,
+ size INTEGER NOT NULL, sha256 TEXT NOT NULL, ext TEXT NOT NULL, storage_backend TEXT NOT NULL DEFAULT 'local',
  state TEXT NOT NULL DEFAULT 'queued', intelligence_state TEXT NOT NULL DEFAULT 'pending',
  scan_report TEXT, summary TEXT, document_text TEXT, ai_opt_in INTEGER NOT NULL DEFAULT 0,
  attempts INTEGER NOT NULL DEFAULT 0, next_run INTEGER NOT NULL DEFAULT 0,
@@ -40,6 +40,10 @@ CREATE TABLE IF NOT EXISTS audit(
 );
 CREATE INDEX IF NOT EXISTS audit_owner ON audit(owner,created_at);
 `);
+ if(!local.prepare('PRAGMA table_info(files)').all().some(c=>c.name==='storage_backend')){
+  try{local.exec("ALTER TABLE files ADD COLUMN storage_backend TEXT NOT NULL DEFAULT 'local'");}
+  catch(e){if(!local.prepare('PRAGMA table_info(files)').all().some(c=>c.name==='storage_backend'))throw e;}
+ }
 }
 const tableNames=new Set(['sessions','files','shares','audit']);
 // Explicit placeholders for trusted identifiers. Values always use parameters.
@@ -110,7 +114,7 @@ export const hash=v=>crypto.createHash('sha256').update(v).digest('hex');
 export const log=(owner,fileId,action)=>db.prepare('INSERT INTO {{audit}}(owner,file_id,action,created_at) VALUES(?,?,?,?)').run(owner,fileId,action,Date.now());
 export const json=(str,fallback=null)=>str ? JSON.parse(str):fallback;
 export function view(f) {
- return {id:f.id,name:f.name,size:f.size,sha256:f.sha256,type:f.ext,
+ return {id:f.id,name:f.name,size:f.size,sha256:f.sha256,type:f.ext,storageBackend:f.storage_backend||'local',
  state:f.state,intelligenceState:f.intelligence_state,security:json(f.scan_report),
  summary:json(f.summary),attempts:f.attempts,error:f.error,createdAt:f.created_at,updatedAt:f.updated_at};
 }

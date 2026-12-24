@@ -1,10 +1,10 @@
 import http from 'node:http';
-import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
-import {config,objectPath} from './config.mjs';
+import {config} from './config.mjs';
+import {storageMode,beginUpload,persistUpload,readObject,removeObject} from './storage.mjs';
 import {db,uuid,token,hash,log,view,json} from './db.mjs';
 import {extensions} from './extract.mjs';
 import {answerQuestion,cloudEnabled} from './intelligence.mjs';
@@ -56,37 +56,40 @@ async function upload(req,res,who,url){
  check(size<=config.maxBytes,413,'File exceeds upload limit');
  const current=(await db.prepare('SELECT COALESCE(SUM(size),0) AS total FROM {{files}} WHERE owner=?').get(who)).total;
  check(current+size<=100*1024*1024,413,'Workspace file quota (100 MB) exceeded');
- const id=uuid(),target=objectPath(id);let bytes=0,handle;
+ const id=uuid(),stage=await beginUpload(id);let bytes=0,handle,stored=false,committed=false;
  const digest=crypto.createHash('sha256');
  try{
-  handle=await fsp.open(target,'wx',0o600);
+  handle=await fsp.open(stage.filePath,'wx',0o600);
   for await(const chunk of req){
    bytes+=chunk.length;check(bytes<=size&&bytes<=config.maxBytes,413,'Upload exceeded declared length');
    digest.update(chunk);await handle.writeFile(chunk);
   }
   check(bytes===size,400,'Incomplete upload');await handle.sync();await handle.close();handle=null;
+  if(stage.backend==='supabase'){await persistUpload(id,stage);stored=true;}
   const now=Date.now();
   // Re-check quota transactionally after streaming; other requests may have completed.
   const f=await db.transaction(async tx=>{
    if(db.mode==='postgres')await tx.prepare('SELECT id FROM {{sessions}} WHERE id=? FOR UPDATE').get(who);
    const {total}=await tx.prepare('SELECT COALESCE(SUM(size),0) AS total FROM {{files}} WHERE owner=?').get(who);
    check(total+bytes<=100*1024*1024,413,'Workspace quota exceeded');
-   await tx.prepare('INSERT INTO {{files}}(id,owner,name,size,sha256,ext,ai_opt_in,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)')
-    .run(id,who,name,bytes,digest.digest('hex'),ext,url.searchParams.get('ai')==='1'?1:0,now,now);
+   await tx.prepare('INSERT INTO {{files}}(id,owner,name,size,sha256,ext,storage_backend,ai_opt_in,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
+    .run(id,who,name,bytes,digest.digest('hex'),ext,stage.backend,url.searchParams.get('ai')==='1'?1:0,now,now);
    await tx.prepare('INSERT INTO {{audit}}(owner,file_id,action,created_at) VALUES(?,?,?,?)').run(who,id,'upload:queued',now);
    return tx.prepare('SELECT * FROM {{files}} WHERE id=?').get(id);
   });
-  send(res,202,view(f));
- }catch(e){if(handle)await handle.close().catch(()=>{});await fsp.unlink(target).catch(()=>{});throw e;}
+  committed=true;send(res,202,view(f));
+ }catch(e){
+  if(handle)await handle.close().catch(()=>{});
+  if(!committed&&(stage.backend==='local'||stored))await removeObject(id,stage.backend).catch(()=>console.error('[api] orphan object may need reconciliation'));
+  throw e;
+ }finally{await stage.cleanup().catch(()=>console.error('[api] temporary upload cleanup failed'));}
 }
-function download(res,f){
+async function download(res,f){
  requireReady(f);
- const target=objectPath(f.id);
- let stat;try{stat=fs.statSync(target);}catch{throw new ApiError(410,'File no longer available');}
- check(stat.isFile()&&stat.size===f.size,410,'File integrity check failed');
+ let data;try{data=await readObject(f);}catch{throw new ApiError(410,'File missing or integrity verification failed');}
  const name=encodeURIComponent(f.name).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase());
- res.writeHead(200,{...headers,'Content-Type':'application/octet-stream','Content-Length':stat.size,'Content-Disposition':"attachment; filename*=UTF-8''"+name});
- const stream=fs.createReadStream(target);stream.on('error',()=>res.destroy());res.on('close',()=>stream.destroy());stream.pipe(res);
+ res.writeHead(200,{...headers,'Content-Type':'application/octet-stream','Content-Length':data.length,'Content-Disposition':"attachment; filename*=UTF-8''"+name});
+ res.end(data);
 }
 async function shareLookup(t){
  check(/^[A-Za-z0-9_-]{43}$/.test(t),404,'Share not found or expired');
@@ -100,7 +103,7 @@ async function route(req,res){
  if(req.headers.origin&&req.headers.origin!==('http://'+req.headers.host)&&req.headers.origin!==('https://'+req.headers.host))throw new ApiError(403,'Cross-origin request denied');
  if(m==='GET'&&p==='/health'){
   const counts=await db.prepare('SELECT state, COUNT(*) AS count FROM {{files}} GROUP BY state').all();
-  return send(res,200,{status:'ok',database:db.mode,scanMode:config.scanMode,queue:Object.fromEntries(counts.map(x=>[x.state,x.count]))});
+  return send(res,200,{status:'ok',database:db.mode,storage:storageMode,scanMode:config.scanMode,queue:Object.fromEntries(counts.map(x=>[x.state,x.count]))});
  }
  if(m==='GET'&&p==='/api/config')return send(res,200,{scanMode:config.scanMode,maxUploadMb:config.maxBytes/1024/1024,cloudAI:cloudEnabled(),formats:[...extensions]});
  if(m==='POST'&&p==='/api/session'){
@@ -147,7 +150,7 @@ async function route(req,res){
    if(m==='DELETE'&&!action){
     // DB removal immediately invalidates all shares, even if disk cleanup fails.
     await db.prepare('DELETE FROM {{files}} WHERE id=? AND owner=?').run(id,who);await log(who,id,'file:deleted');
-    await fsp.unlink(objectPath(id)).catch(err=>console.error('[api] object cleanup:',err.code));return send(res,200,{ok:true});
+    try{await removeObject(id,f.storage_backend);}catch{await log(who,id,'storage:delete-failed');return send(res,200,{ok:true,warning:'Access revoked; object cleanup needs attention'});}return send(res,200,{ok:true});
    }
   }
   throw new ApiError(404,'Endpoint not found');

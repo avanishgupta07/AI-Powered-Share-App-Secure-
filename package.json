@@ -1,6 +1,6 @@
 {
   "name": "quicksend-ai",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "description": "Secure document sharing and intelligence lab",
@@ -11,10 +11,11 @@
     "start": "node src/start.mjs",
     "api": "node src/server.mjs",
     "worker": "node src/worker.mjs",
-    "test": "node --test tests/unit.test.mjs tests/integration.test.mjs"
+    "test": "node --test tests/unit.test.mjs tests/integration.test.mjs tests/storage.test.mjs",
+    "check:db": "node --env-file=.env scripts/check-db.mjs"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.121.0",
-    "pg": "^8.23.1"
+    "pg": "^8.13.1",
+    "@supabase/supabase-js": "^2.49.4"
   }
 }

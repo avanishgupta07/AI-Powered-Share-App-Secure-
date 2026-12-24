@@ -3,3 +3,6 @@ data/
 node_modules/
 *.log
 coverage/
+certs/
+.env.*
+!.env.example

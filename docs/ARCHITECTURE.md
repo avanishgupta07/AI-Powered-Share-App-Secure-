@@ -28,3 +28,6 @@ SQLite WAL allows simultaneous reads and worker/API updates on one host. session
 4. Add calibrated spam/phishing classifier evaluated with labeled non-sensitive examples; report precision, recall, false positives and threshold trade-offs.
 5. Add embedding/vector retrieval with metadata and access isolation; evaluate retrieval recall and factuality, and implement AI cost budget and privacy review.
 6. Add identity provider, HTTPS, distributed quotas, metrics/tracing, security review, integration and load tests against intended deployment.
+
+## V2 cloud adapter update
+DB_MODE=postgres uses an asynchronous connection pool and a private quicksend schema. The original SQLite path remains as an offline fallback. PostgreSQL worker claims use SKIP LOCKED; owner-level locking protects upload quota updates. STORAGE_MODE=supabase uses a private bucket; file metadata keeps storage_backend to distinguish previous local objects from new cloud objects. Cloud download/processing verifies stored SHA-256 and byte length; temporary staging is removed when possible. The database still owns the durable queue; Redis is a future enhancement.

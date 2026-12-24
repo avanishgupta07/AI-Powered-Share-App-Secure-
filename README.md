@@ -1,129 +1,92 @@
-# QuickSend AI
-**Security-first document sharing and intelligence — runnable local engineering project**
+# QuickSend AI V2
+Security-first document sharing and document intelligence — complete source project.
 
-QuickSend AI is a standalone reimplementation of the Quick-Send concept: upload a document, queue it for background processing, assess file and content risks, extract useful information, and generate revocable sharing links. It is built to demonstrate backend reliability and practical AI integration, not to claim production certification.
+## Existing QuickSend-AI repository: upgrade instructions
+Stop the running app. Commit your existing safe changes or make a backup, then copy the **contents** of this folder into your existing QuickSend-AI repository and replace matching source/configuration files. Do not delete or replace your existing **.git, .env, certs/, data/**. This archive contains no credentials, no existing documents, no node_modules or .git directory. It preserves the original application and integrates both prior PostgreSQL and private Supabase Storage upgrades.
 
-## Run locally (Windows, macOS, Linux)
+Run `npm install` (this updates the local package lock). Keep your previously configured DATABASE_URL, CA certificate and AI credentials. Execute migrations/002_storage.sql in the Supabase SQL Editor if you have already completed 001_quicksend.sql. For a new project execute both scripts in order. Both are non-destructive, but do not migrate existing SQLite rows.
 
-1. Install **Node.js 24 LTS** (Node 22.13+ also supported; SQLite may print an experimental-feature warning on older releases).
-2. Extract this ZIP, open the `QuickSend-AI` folder in VS Code, and open its terminal.
-3. Check your Node version and start:
+For cloud storage, create a private Supabase Storage bucket named quicksend-files with a 15 MB limit, and add the following to your existing .env:
+```dotenv
+DB_MODE=postgres
+STORAGE_MODE=supabase
+SUPABASE_URL=https://your-project-ref.supabase.co
+SUPABASE_SECRET_KEY=your-server-only-secret-key
+SUPABASE_BUCKET=quicksend-files
+```
+Your previously verified PostgreSQL pool requires a DATABASE_URL and verified Supabase CA (certs/supabase.crt or the optional DATABASE_CA_BASE64). Keep all secrets server-side; never publish your .env. The URL for storage is the project HTTPS URL, not the PostgreSQL host.
 
-```sh
-node --version
+Run:
+```bash
 npm start
 ```
-
-4. Visit **http://127.0.0.1:3000** in your browser. No dependency installation, API key, Docker or database setup is needed.
-5. Stop with Ctrl+C. Data is persisted under `data/`; restart without deleting it to retain files.
-
-`npm start` starts two Node processes: HTTP API and background worker. The default is loopback-only. If port 3000 is in use, copy `.env.example` to `.env` and set a different PORT. Windows PowerShell: `Copy-Item .env.example .env`. macOS/Linux: `cp .env.example .env`.
-
-### First run demo
-
-Upload files from `samples/`:
-- `employee-policy.txt`: file report and local summary; ask **How much annual leave?**; create a link with an expiry, open it in another tab, download, then revoke it.
-- `sales.csv`: computed column statistics (revenue mean: 150,000; 5 rows).
-- `spam-demo.txt`: high content-risk score and blocked download.
-- `inert-threat-marker.txt`: intentionally blocked by an inert demo marker (not malware).
-- `sensitive-demo.txt`: potential email/PAN detection; not automatically blocked by PII findings.
-
-The default **demo mode is NOT antivirus**. A demo-approved file has passed the implemented format checks and local content rules, but has not been scanned by a malware engine.
-
-## What works
-
-| Area | Implementation |
-|---|---|
-| Upload | Raw streamed body, 15 MB default cap, 100 MB workspace quota, size validation, SHA-256 fingerprint, allowlisted file extensions, private UUID object names |
-| Queue | SQLite WAL, atomic claims, persisted jobs, leased ownership, automatic bounded retries/backoff, manual retry, independent worker process |
-| Security | Format signatures, bounded DOCX reader, high-risk-content blocking, simple potential-PII counters, demo fixture, optional ClamAV INSTREAM |
-| Intelligence | Local extractive summarization, keywords, CSV numeric statistics, lexical source retrieval, optional provider-generated summaries and grounded answers |
-| Sharing | Random bearer links, hashed token storage, selected expiry, revocation, attachment-only downloads, optional summary sharing |
-| Isolation | Independent browser workspaces with hashed random bearer tokens; owner checks on all private file endpoints |
-| Monitoring | Status polling, audit events, queue health endpoint |
-| Testing | Node built-in test runner, end-to-end integration tests, no test dependency installation |
-
-### Supported file types
-
-- TXT, Markdown, CSV and JSON: text extraction built-in.
-- DOCX: bounded main document text extraction, no macros/embedded objects, no extraction to disk. Text formatting, headers and pictures are not fully represented.
-- PDF: signature check and sharing work without Poppler. Text extraction requires `pdftotext` installed and on PATH, or set `PDFTOTEXT` to the executable path (first 40 pages only). Image-only or encrypted PDF content may not be extracted. OCR is not included.
-- PNG / JPG / JPEG: signature check and sharing; image understanding/OCR not included.
-
-## Enable real malware scanning (optional)
-Set `SCAN_MODE=required` in `.env`, ensure a ClamAV daemon is running with its TCP INSTREAM service reachable, and set CLAM_HOST/CLAM_PORT. If the scanner is unavailable, files remain inaccessible and the worker retries. In required mode, previous demo-approved files cannot be shared or downloaded; upload again to get a real scan. Keep signatures up to date. A clean verdict is not a guarantee of safety.
-
-A Docker setup is also provided:
-```sh
-docker compose up --build
+Visit http://127.0.0.1:3000/health. It should report database postgres and storage supabase in cloud mode. Upload samples/employee-policy.txt, verify its summary, download, share and revoke. In Supabase verify a UUID-named file appears in quicksend-files/objects and query:
+```sql
+SELECT id,name,storage_backend,state,intelligence_state
+FROM quicksend.files
+ORDER BY created_at DESC LIMIT 10;
 ```
-Runs the demo with Poppler installed in the app image. To launch real ClamAV with Docker and switch the app to required mode, set `SCAN_MODE=required` in .env then run:
-```sh
-docker compose --profile security up --build
+Stop/restart app and retest the new cloud file. Old local records remain local; re-upload test files if you want cloud persistence. The system verifies object length and SHA-256 before processing or returning bytes.
+
+## Fresh local installation (Windows, macOS, Linux)
+Requires Node.js 24 recommended (22.13+ supported). Extract the project and open its folder.
+```bash
+npm install
+npm start
 ```
-ClamAV may take a while to download signatures and start accepting scans. Retry failed jobs once the daemon is healthy. The Docker configuration is provided but was not executed in the build environment.
+Open http://127.0.0.1:3000. Defaults to SQLite and local storage without cloud credentials or Docker. Copy .env.example to .env if you need custom settings. Data is persisted locally under data/. npm start runs the API and independent worker. Stop with Ctrl+C.
 
-## Enable optional cloud AI
-
-The dashboard already provides offline extractive summaries and source-based document retrieval. For generative summaries and question answering, configure an OpenAI-compatible Chat Completions endpoint:
-```dotenv
-AI_API_KEY=your-provider-api-key
-AI_BASE_URL=https://api.openai.com/v1
-AI_MODEL=your-supported-model-id
-```
-Restart the app and enable cloud AI **per upload**. Only enable for documents you are authorized to send to the provider. The provider receives excerpts (maximum 30,000 extracted characters for summary; four retrieved chunks for Q&A). Cloud Q&A also requires the explicit checkbox when asking. The worker skips cloud requests when potential sensitive information was detected, but this limited pattern detection cannot guarantee confidentiality. Provider errors fall back to local intelligence. API keys stay server-side. Never commit your .env.
-
-The optional cloud provider integration was not live-tested with credentials. Local retrieval is keyword-based rather than embedding/vector-based RAG, and does not generate new text. A configured LLM uses retrieved excerpts as context, but source citations and generated claims still require verification.
-
-## Design
-
+## Architecture
 ```mermaid
 flowchart LR
-  UI[Browser dashboard] --> API[HTTP API]
-  API --> Q[(SQLite durable queue)]
-  API --> O[(Private object directory)]
-  Q --> W[Independent worker]
-  O --> W
-  W --> V[Format validation]
-  V --> C[Demo rules or ClamAV]
-  C --> T[Text extraction and risk scoring]
-  T -->|Blocked| B[Quarantined]
-  T -->|Approved under policy| R[Ready to share]
-  R --> I[Local intelligence and optional cloud AI]
-  I --> Q
-  API --> S[Revocable public link]
-  S -->|Ready and not expired| O
+ UI[Browser dashboard] --> API[Node API]
+ API --> DB[(PostgreSQL or SQLite)]
+ API --> STORE[(Private Supabase or local objects)]
+ DB --> WORKER[Independent durable job worker]
+ STORE --> WORKER
+ WORKER --> SCAN[Validation and content risk]
+ SCAN --> INTEL[Document intelligence]
+ INTEL --> AI[Optional Groq-compatible cloud AI]
+ INTEL --> DB
+ API --> SHARE[Expiring revocable sharing]
 ```
 
-Security state and intelligence state are separate; a provider failure does not downgrade malware approval. The initial queued response is HTTP 202: status polling tracks durable progress. See `docs/ARCHITECTURE.md` and `docs/API.md`.
+## What works
+- Asynchronous upload returns HTTP 202. Durable queue claims, claim fencing, retries, lease expiry, independent worker, status polling. PostgreSQL mode uses row locking to serialize owner quota checks and SKIP LOCKED for job claims.
+- Private UUID objects, streamed upload staging, file size caps, SHA-256 integrity checks, content-type validation, bounded DOCX extraction, high-risk heuristic phishing/spam blocking, sensitive information counters.
+- Optional ClamAV INSTREAM when SCAN_MODE=required; demo mode is NOT antivirus. Required mode fails closed on scanner error.
+- Local extractive summary, keywords, CSV statistics, keyword evidence retrieval, optional cloud LLM summary and grounded answers (when authorized per file).
+- Owner isolation by browser workspace bearer token, expiring/revocable capability links, file deletion, audit and health. Existing workspace token is stored in browser localStorage; no account recovery or real identity provider.
+- Dual database and storage backends, verified TLS, private cloud bucket check, API-proxied owner/shared downloads, no publicly accessible storage objects.
 
-## Run the tests
-
-```sh
+## Tests
+```bash
 npm test
 ```
+Includes 10 original tests and 4 storage adapter tests. Tests explicitly select SQLite/local modes and temporary storage rather than cloud credentials. You can also run:
+```bash
+DB_MODE=sqlite STORAGE_MODE=local npm test
+```
+The command above uses Git Bash or a Unix shell. All 14 tests passed in the build environment. Cloud storage tests mock the provider; verify your real Supabase integration using the instructions above. Cloud LLM and actual ClamAV detection were not live-tested in this environment.
 
-Integration tests use temporary storage and ephemeral localhost ports. The ClamAV clean-response test uses a protocol mock; it does not prove detection by a real scanner. The default tests need no external service. In the build environment all 10 automated tests passed on Node.js v24.24.0. Frontend JavaScript syntax and the served HTML were checked; interactive browser verification could not be completed because the installed Chromium launcher lacked its browser binary.
+## Sample documents
+- employee-policy.txt: summary and questions about leave.
+- sales.csv: numeric statistics, 5 records.
+- spam-demo.txt: high-risk heuristics.
+- inert-threat-marker.txt: safe text test marker, not malware.
+- sensitive-demo.txt: potential PII detection.
 
-## Portfolio / interview walkthrough
+## Optional features and deployment
+PDF summaries require pdftotext (Poppler; first 40 pages only; no OCR). DOCX scans main text only. PNG and JPG are shareable but not OCR-enabled. Groq or another OpenAI-compatible provider can be configured via AI_API_KEY, AI_BASE_URL, AI_MODEL. The user must opt in per upload, and cloud Q&A requires a separate checkbox. PII-like findings skip the cloud request but do not guarantee privacy. Cloud requests are bounded and fall back to local retrieval/summary on provider failures.
 
-1. Explain why file bytes are stored privately and metadata is stored separately.
-2. Demonstrate asynchronous upload (HTTP 202), job claims, retries and failure recovery.
-3. Explain why antivirus, phishing heuristics and PII rules serve different purposes.
-4. Demonstrate local statistics for CSV, evidence retrieval, and optional AI; discuss hallucination and provider outages.
-5. Demonstrate ownership checks, revocation, expiring links and audit logs.
-6. Run the tests; explain why passing tests are evidence while scale targets are not measured throughput.
+Docker compose and CI config included. Docker and live hosting are not verified in this build. In cloud Docker mode pass DATABASE_CA_BASE64; local certs are intentionally ignored by Docker. In required ClamAV mode start the security profile with `docker compose --profile security up --build` after setting SCAN_MODE=required. Signature availability may take time.
 
-## Limitations and production extensions
+The project uses a database-backed async job queue, not Redis/BullMQ. Redis, pgvector/embedding-based RAG, OAuth, redaction, OCR, global upload quotas and multi-host production-grade isolation remain future work. Do not claim these are implemented.
 
-- SQLite + local object storage works for a single host, not multi-host distributed deployment. Migrate to a managed database, Redis/BullMQ, and private S3-compatible storage for horizontal scaling.
-- No username/account recovery, identity provider, multi-user administration, password-protected shares or MFA. The workspace token in browser localStorage acts as the owner credential; clearing browser storage loses access. The app does not claim encryption at rest; protect the host and sqlite file.
-- Link expiry uses the server clock. A recipient can forward a link; revocation cannot undo already downloaded copies. The app is loopback-only by default; a localhost URL is usable on your computer, not as an internet share.
-- Local content-risk heuristics are intentionally explainable, not a trained or calibrated classifier. They can miss spam/phishing and produce false positives. PII checks are incomplete. No claim of “spam free”.
-- Format checks are limited, not a full content disarm and reconstruction solution. PDF parsers and malware scanning should run in isolated sandboxed workers in production; validate parser dependencies, resource limits and signatures.
-- The risk analysis uses extracted text only, not embedded image/OCR content. No Office macro processing or archives other than bounded DOCX.
-- Stored files have no automatic retention deletion; the owner can delete them from the dashboard. Crash during initial upload may leave an orphan object, and cleanup may fail; add scheduled reconciliation and retention for production.
-- Rate limiting is in-process by IP/workspace; use distributed controls, HTTPS, stronger authentication, audit retention, quota enforcement across hosts, backups, key management, and a full security review before internet deployment.
-- No actual cloud AI provider call, production-scale benchmark, security certification, or real ClamAV scan has been verified in this build.
+## Free deployment considerations
+Render's free instance may sleep and has ephemeral local disk. Cloud modes persist metadata and newly uploaded file bytes remotely, but job processing pauses while the instance is stopped. Render's public URL is accessible by anyone who knows it. The app is deliberately loopback-bound by default; **before** unrestricted public deployment add authentication/access restrictions, global quotas, real scanner and provider budgets, worker sandboxing and a security review. Use a restricted tester demo and synthetic documents only. Keep access credentials in server environment settings. To set CA in a cloud host, base64-encode the public CA certificate on your PC and set DATABASE_CA_BASE64 as an environment value; do not disable TLS verification.
 
-This is an original standalone implementation based on the requested project concept, not a patch or fork of the existing GitHub repository. It does not modify or push your repository.
+## Known limitations
+Storage adapter uses bounded buffered transfers (max 25 MB), not resumable multipart upload. Uploads, deletes and database transactions can fail independently; a crash or uncertain response can leave orphan files, so add reconciliation/retention. Delete revokes access immediately and logs a warning if physical cleanup fails; it cannot undo downloaded copies. Share links are bearer capabilities. Demo approval is not malware validation, and heuristic text risk is not a calibrated classifier. Document parsing and LLM outputs may be incomplete or inaccurate. Production hardening and actual benchmarks are not supplied.
+
+Original standalone implementation based on Quick-Send project concept; not a fork or a push to GitHub.

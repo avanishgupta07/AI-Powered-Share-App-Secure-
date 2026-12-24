@@ -1,6 +1,6 @@
-import fs from 'node:fs/promises';
-import {config,objectPath} from './config.mjs';
-import {db,claim,log,json,hash} from './db.mjs';
+import {config} from './config.mjs';
+import {materializeObject} from './storage.mjs';
+import {db,claim,log,json} from './db.mjs';
 import {validateType,extract} from './extract.mjs';
 import {malwareCheck,analyzeText} from './security.mjs';
 import {summarize,cloudComplete,cloudEnabled} from './intelligence.mjs';
@@ -10,11 +10,11 @@ process.on('SIGTERM',()=>stop=true);process.on('SIGINT',()=>stop=true);
 console.log('[worker] ready; scan mode='+config.scanMode);
 const owned=async(job,sql,...args)=>(await db.prepare(sql+' WHERE id=? AND claim_id=?').run(...args,job.id,job.claim_id)).changes;
 async function processJob(job){
- const path=objectPath(job.id),now=()=>Date.now();
- let security=json(job.scan_report),extracted;
+ const now=()=>Date.now();
+ let security=json(job.scan_report),extracted,materialized;
  try{
-  const buf=await fs.readFile(path);
-  if(buf.length!==job.size||hash(buf)!==job.sha256)throw Error('Stored object size mismatch');
+  materialized=await materializeObject(job);
+  const {bytes:buf,filePath:path}=materialized;
   if(job.state==='scanning'){
    try{validateType(job.ext,buf);}catch{
     security={verdict:'blocked',fileType:'invalid',malware:{status:'not-scanned'},reason:'File content does not match the accepted format or archive safety limits'};
@@ -57,7 +57,7 @@ async function processJob(job){
   if(ready)await owned(job,"UPDATE {{files}} SET intelligence_state=?,error=?,lease_until=?,claim_id=NULL,updated_at=?",last?'failed':'processing',message,now()+1000*2**job.attempts,now());
   else await owned(job,"UPDATE {{files}} SET state=?,error=?,next_run=?,claim_id=NULL,updated_at=?",last?'failed':'queued',message,now()+1000*2**job.attempts,now());
   await log(job.owner,job.id,last?'job:failed':'job:retry');
- }
+ }finally{await materialized?.cleanup().catch(()=>console.error('[worker] temporary object cleanup failed'));}
 }
 while(!stop){
  try{const job=await claim();if(job)await processJob(job);else await sleep(db.mode==='postgres'?2000:500);}

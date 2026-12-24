@@ -39,3 +39,6 @@ curl -X POST 'http://127.0.0.1:3000/api/files?name=employee-policy.txt&ai=0' \
 curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:3000/api/files
 ```
 On Windows PowerShell use curl.exe and adapt the token variable syntax, or use the browser interface.
+
+## V2 response fields
+The health response also identifies `database` (sqlite/postgres) and `storage` (local/supabase). Owner file metadata includes `storageBackend`. Public share downloads always go through the authorization and integrity-checked API rather than bypassing it via a public bucket.
