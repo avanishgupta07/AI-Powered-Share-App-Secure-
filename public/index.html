@@ -1,17 +1,88 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>QuickSend AI — Workspace</title><link rel="stylesheet" href="/style.css"></head>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>QuickSend AI — Workspace</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+
 <body>
-<aside class="sidebar"><a class="brand" href="/"><span class="brandmark">Q</span><span>QuickSend AI<small>DOCUMENT SECURITY</small></span></a>
-<nav><a class="active" href="#workspace">Workspace</a><a href="#upload">Upload documents</a><a href="#activity">Activity log</a></nav>
-<div class="sidebar-bottom"><span class="dot"></span> Local workspace<small>Files stay on this machine unless cloud AI is explicitly enabled for a document.</small></div></aside>
-<main id="workspace"><header class="top"><div><p class="eyebrow">YOUR WORKSPACE</p><h1>Secure file sharing.</h1><p class="sub">Upload, inspect and share documents with confidence.</p></div><button id="refresh" class="secondary">↻ Refresh</button></header>
-<div id="notice" class="notice" role="status">Connecting to the local server…</div>
-<section class="metrics" aria-label="File metrics"><article><span>Documents</span><strong id="total">—</strong><small>In your workspace</small></article><article><span>Ready to share</span><strong id="ready">—</strong><small>Approved by current policy</small></article><article><span>Processing</span><strong id="pending">—</strong><small>Background jobs</small></article><article><span>Blocked / failed</span><strong id="blocked">—</strong><small>Requires attention</small></article></section>
-<section class="panel upload-panel" id="upload"><div class="section-head"><div><h2>Upload a document</h2><p>Files are quarantined until security checks finish.</p></div><span class="tag blue">Async processing</span></div>
-<label id="dropzone" class="dropzone" for="file"><span class="upload-icon">↑</span><strong id="file-label">Drag and drop your file here</strong><span id="format-label">PDF, DOCX, TXT, MD, CSV, JSON, PNG, JPG · 15 MB max</span><span class="choose">Browse files</span></label><input id="file" type="file" accept=".pdf,.docx,.txt,.md,.csv,.json,.png,.jpg,.jpeg" hidden>
-<div class="upload-bottom"><label class="check"><input id="cloud" type="checkbox" disabled><span>Allow configured cloud AI for this document <small id="cloud-note">Local intelligence is available without an API key.</small></span></label><button id="upload-btn" disabled>Upload &amp; inspect</button></div><progress id="upload-progress" hidden></progress><p id="upload-message" class="status-text" role="status"></p></section>
-<div class="workgrid"><section class="panel files-panel"><div class="section-head"><div><h2>Documents</h2><p>Click a file to inspect its security and summary.</p></div><span id="file-count" class="tag">0 files</span></div><div id="files" class="file-list"></div></section>
-<section class="panel detail-panel" aria-label="Document details"><div id="detail"><div class="empty"><span class="empty-icon">▤</span><h2>No document selected</h2><p>Choose a file to view its security report, summary and sharing controls.</p></div></div></section></div>
-<section class="panel activity" id="activity"><div class="section-head"><div><h2>Activity log</h2><p>Recent processing, sharing and security events.</p></div></div><div id="events"></div></section>
-<footer>QuickSend AI · Local engineering demo · Not a guarantee of file safety</footer></main>
-<script type="module" src="/app.js"></script></body></html>
+    <aside class="sidebar"><a class="brand" href="/"><span class="brandmark">Q</span><span>QuickSend AI<small>DOCUMENT
+                    SECURITY</small></span></a>
+        <nav><a class="active" href="#workspace">Workspace</a><a href="#upload">Upload documents</a>
+            <a
+                href="#activity">Activity log</a>
+            </nav>
+        <div class="sidebar-bottom"><span class="dot"></span> Local workspace<small>Files stay on this machine unless
+                cloud AI is explicitly enabled for a document.</small></div>
+    </aside>
+    <main id="workspace">
+        <header class="top">
+            <div>
+                <p class="eyebrow">YOUR WORKSPACE</p>
+                <h1>Secure file sharing.</h1>
+                <p class="sub">Upload, inspect and share documents with confidence.</p>
+            </div><button id="refresh" class="secondary">↻ Refresh</button>
+        </header>
+        <div id="notice" class="notice" role="status">Connecting to the local server…</div>
+        <section class="metrics" aria-label="File metrics">
+            <article><span>Documents</span><strong id="total">—</strong><small>In your workspace</small></article>
+            <article><span>Ready to share</span><strong id="ready">—</strong><small>Approved by current policy</small>
+            </article>
+            <article><span>Processing</span><strong id="pending">—</strong><small>Background jobs</small></article>
+            <article><span>Blocked / failed</span><strong id="blocked">—</strong><small>Requires attention</small>
+            </article>
+        </section>
+        <section class="panel upload-panel" id="upload">
+            <div class="section-head">
+                <div>
+                    <h2>Upload a document</h2>
+                    <p>Files are quarantined until security checks finish.</p>
+                </div><span class="tag blue">Async processing</span>
+            </div>
+            <label id="dropzone" class="dropzone" for="file"><span class="upload-icon">↑</span><strong
+                    id="file-label">Drag and drop your file here</strong><span id="format-label">PDF, DOCX, TXT, MD,
+                    CSV, JSON, PNG, JPG · 15 MB max</span><span class="choose">Browse files</span></label><input
+                id="file" type="file" accept=".pdf,.docx,.txt,.md,.csv,.json,.png,.jpg,.jpeg" hidden>
+            <div class="upload-bottom"><label class="check"><input id="cloud" type="checkbox" disabled><span>Allow
+                        configured cloud AI for this document <small id="cloud-note">Local intelligence is available
+                            without an API key.</small></span></label><button id="upload-btn" disabled>Upload &amp;
+                    inspect</button></div><progress id="upload-progress" hidden></progress>
+            <p id="upload-message" class="status-text" role="status"></p>
+        </section>
+        <div class="workgrid">
+            <section class="panel files-panel">
+                <div class="section-head">
+                    <div>
+                        <h2>Documents</h2>
+                        <p>Click a file to inspect its security and summary.</p>
+                    </div><span id="file-count" class="tag">0 files</span>
+                </div>
+                <div id="files" class="file-list"></div>
+            </section>
+            <section class="panel detail-panel" aria-label="Document details">
+                <div id="detail">
+                    <div class="empty"><span class="empty-icon">▤</span>
+                        <h2>No document selected</h2>
+                        <p>Choose a file to view its security report, summary and sharing controls.</p>
+                    </div>
+                </div>
+            </section>
+        </div>
+        <section class="panel activity" id="activity">
+            <div class="section-head">
+                <div>
+                    <h2>Activity log</h2>
+                    <p>Recent processing, sharing and security events.</p>
+                </div>
+            </div>
+            <div id="events"></div>
+        </section>
+        <footer>QuickSend AI · Local engineering demo · Not a guarantee of file safety</footer>
+    </main>
+    <script type="module" src="/app.js"></script>
+</body>
+
+</html>
