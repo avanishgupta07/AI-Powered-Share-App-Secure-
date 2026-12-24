@@ -23,19 +23,17 @@ import {
 const root = fileURLToPath(
   new URL('../public/', import.meta.url)
 );
-
-const inviteCode = process.env.DEMO_ACCESS_CODE || '';
+// ...............................................................BLOCK Point //////////////////////
+// const inviteCode = process.env.DEMO_ACCESS_CODE || '';
 
 // if (
 //   (process.env.RENDER === 'true' || inviteCode) &&
 //   inviteCode.length < 32
-// ) 
-if (inviteCode && inviteCode.length < 32)
-{
-  throw new Error(
-    'DEMO_ACCESS_CODE must be at least 32 characters'
-  );
-}
+// ) {
+//   throw new Error(
+//     'DEMO_ACCESS_CODE must be at least 32 characters'
+//   );
+// }
 
 // Error handling
 
@@ -507,7 +505,12 @@ async function route(req, res) {
       scanMode: config.scanMode,
       maxUploadMb: config.maxBytes / 1024 / 1024,
       cloudAI: cloudEnabled(),
-      inviteRequired: Boolean(inviteCode),
+
+
+  ////////////////////////////////////////// BLOCK Code ///////
+    //  inviteRequired: Boolean(inviteCode),
+     inviteRequired: false,
+
       formats: [...extensions]
     });
   }
@@ -518,20 +521,22 @@ async function route(req, res) {
 
     limit('sessions:' + ip, 15);
 
-    if (inviteCode) {
 
-      const b = await body(req);
+//////////////////////////////Block Code ////////////////////////////////
+    // if (inviteCode) {
 
-      check(
-        typeof b.inviteCode === 'string' &&
-        crypto.timingSafeEqual(
-          Buffer.from(hash(b.inviteCode), 'hex'),
-          Buffer.from(hash(inviteCode), 'hex')
-        ),
-        403,
-        'Invalid demo access code'
-      );
-    }
+    //   const b = await body(req);
+
+    //   check(
+    //     typeof b.inviteCode === 'string' &&
+    //     crypto.timingSafeEqual(
+    //       Buffer.from(hash(b.inviteCode), 'hex'),
+    //       Buffer.from(hash(inviteCode), 'hex')
+    //     ),
+    //     403,
+    //     'Invalid demo access code'
+    //   );
+    // }
 
     const t = token();
     const id = uuid();
