@@ -1,0 +1,166 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import {fileURLToPath} from 'node:url';
+import {config,objectPath} from './config.mjs';
+import {db,uuid,token,hash,log,view,json} from './db.mjs';
+import {extensions} from './extract.mjs';
+import {answerQuestion,cloudEnabled} from './intelligence.mjs';
+const root=fileURLToPath(new URL('../public/',import.meta.url));
+class ApiError extends Error{constructor(status,message){super(message);this.status=status;}}
+const check=(ok,status,message)=>{if(!ok)throw new ApiError(status,message);};
+const headers={
+ 'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer',
+ 'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+ 'Cache-Control':'no-store','Permissions-Policy':'camera=(), microphone=(), geolocation=()'
+};
+function send(res,status,data,extra={}){
+ if(res.headersSent||res.destroyed)return;
+ res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8',...extra});res.end(JSON.stringify(data));
+}
+async function body(req){
+ let b=[],n=0;for await(const c of req){n+=c.length;check(n<=16384,413,'Request body too large');b.push(c);}
+ try{const value=JSON.parse(Buffer.concat(b).toString('utf8')||'{}');if(!value||Array.isArray(value)||typeof value!=='object')throw Error();return value;}catch{throw new ApiError(400,'Invalid JSON');}
+}
+function owner(req){
+ const t=req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
+ check(t,401,'A valid workspace token is required');
+ const result=db.prepare('SELECT id FROM sessions WHERE token_hash=?').get(hash(t));
+ check(result,401,'Workspace token not recognized');return result.id;
+}
+const owned=(id,who)=>{
+ const f=db.prepare('SELECT * FROM files WHERE id=? AND owner=?').get(id,who);
+ check(f,404,'File not found');return f;
+};
+const canShare=f=>f.state==='ready'&&(config.scanMode==='demo'||json(f.scan_report)?.malware?.status==='no-threat-detected');
+const requireReady=f=>check(canShare(f),409,'File is not approved for sharing under the current scan policy');
+const buckets=new Map();
+function limit(key,max,window=60000){
+ const now=Date.now(),item=buckets.get(key);
+ if(item&&item.until>now){if(item.n>=max)throw new ApiError(429,'Too many requests; try again shortly');item.n++;}
+ else {if(buckets.size>10000)buckets.clear();buckets.set(key,{n:1,until:now+window});}
+}
+const cleanup=setInterval(()=>{const now=Date.now();for(const [k,v] of buckets)if(v.until<now)buckets.delete(k);},60000);cleanup.unref();
+async function upload(req,res,who,url){
+ limit('upload:'+who,20);
+ const raw=url.searchParams.get('name')||'';
+ const name=raw.normalize('NFC').trim();
+ check(name.length>0&&name.length<=180&&!/[\x00-\x1f\x7f/\\]/.test(name),400,'Invalid filename');
+ const ext=name.split('.').pop().toLowerCase();
+ check(extensions.has(ext)&&name.includes('.'),415,'Supported formats: TXT, MD, CSV, JSON, PDF, DOCX, PNG, JPG');
+ check(req.headers['content-type']==='application/octet-stream',415,'Send raw file bytes as application/octet-stream');
+ const size=Number(req.headers['content-length']);
+ check(Number.isSafeInteger(size)&&size>0,411,'Content-Length must be provided');
+ check(size<=config.maxBytes,413,'File exceeds upload limit');
+ const current=db.prepare('SELECT COALESCE(SUM(size),0) AS total FROM files WHERE owner=?').get(who).total;
+ check(current+size<=100*1024*1024,413,'Workspace file quota (100 MB) exceeded');
+ const id=uuid(),target=objectPath(id);let bytes=0,handle;
+ const digest=crypto.createHash('sha256');
+ try{
+  handle=await fsp.open(target,'wx',0o600);
+  for await(const chunk of req){
+   bytes+=chunk.length;check(bytes<=size&&bytes<=config.maxBytes,413,'Upload exceeded declared length');
+   digest.update(chunk);await handle.writeFile(chunk);
+  }
+  check(bytes===size,400,'Incomplete upload');await handle.sync();await handle.close();handle=null;
+  const now=Date.now();
+  // Re-check quota transactionally after streaming; other requests may have completed.
+  db.exec('BEGIN IMMEDIATE');
+  try{
+   check(db.prepare('SELECT COALESCE(SUM(size),0) AS total FROM files WHERE owner=?').get(who).total+bytes<=100*1024*1024,413,'Workspace quota exceeded');
+   db.prepare('INSERT INTO files(id,owner,name,size,sha256,ext,ai_opt_in,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)')
+    .run(id,who,name,bytes,digest.digest('hex'),ext,url.searchParams.get('ai')==='1'?1:0,now,now);
+   log(who,id,'upload:queued');db.exec('COMMIT');
+  }catch(e){db.exec('ROLLBACK');throw e;}
+  send(res,202,view(owned(id,who)));
+ }catch(e){if(handle)await handle.close().catch(()=>{});await fsp.unlink(target).catch(()=>{});throw e;}
+}
+function download(res,f){
+ requireReady(f);
+ const target=objectPath(f.id);
+ let stat;try{stat=fs.statSync(target);}catch{throw new ApiError(410,'File no longer available');}
+ check(stat.isFile()&&stat.size===f.size,410,'File integrity check failed');
+ const name=encodeURIComponent(f.name).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase());
+ res.writeHead(200,{...headers,'Content-Type':'application/octet-stream','Content-Length':stat.size,'Content-Disposition':"attachment; filename*=UTF-8''"+name});
+ const stream=fs.createReadStream(target);stream.on('error',()=>res.destroy());res.on('close',()=>stream.destroy());stream.pipe(res);
+}
+function shareLookup(t){
+ check(/^[A-Za-z0-9_-]{43}$/.test(t),404,'Share not found or expired');
+ const share=db.prepare('SELECT * FROM shares WHERE token_hash=? AND revoked=0 AND expires_at>?').get(hash(t),Date.now());
+ check(share,404,'Share not found or expired');
+ const f=db.prepare('SELECT * FROM files WHERE id=?').get(share.file_id);check(f,404,'Share unavailable');requireReady(f);return {share,f};
+}
+async function route(req,res){
+ const url=new URL(req.url,'http://localhost'),p=url.pathname,m=req.method,ip=req.socket.remoteAddress;
+ limit('ip:'+ip,240);
+ if(req.headers.origin&&req.headers.origin!==('http://'+req.headers.host)&&req.headers.origin!==('https://'+req.headers.host))throw new ApiError(403,'Cross-origin request denied');
+ if(m==='GET'&&p==='/health'){
+  const counts=db.prepare('SELECT state, COUNT(*) AS count FROM files GROUP BY state').all();
+  return send(res,200,{status:'ok',scanMode:config.scanMode,queue:Object.fromEntries(counts.map(x=>[x.state,x.count]))});
+ }
+ if(m==='GET'&&p==='/api/config')return send(res,200,{scanMode:config.scanMode,maxUploadMb:config.maxBytes/1024/1024,cloudAI:cloudEnabled(),formats:[...extensions]});
+ if(m==='POST'&&p==='/api/session'){
+  limit('sessions:'+ip,15);const t=token(),id=uuid();db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(id,hash(t),Date.now());
+  return send(res,201,{token:t});
+ }
+ const pub=p.match(/^\/api\/public\/([A-Za-z0-9_-]+)(\/download)?$/);
+ if(m==='GET'&&pub){
+  const {share,f}=shareLookup(pub[1]);
+  if(pub[2]){db.prepare('UPDATE shares SET downloads=downloads+1 WHERE id=?').run(share.id);log(f.owner,f.id,'share:download-request');return download(res,f);}
+  return send(res,200,{name:f.name,size:f.size,type:f.ext,expiresAt:share.expires_at,security:{verdict:json(f.scan_report)?.verdict,malware:json(f.scan_report)?.malware},summary:share.include_summary?json(f.summary):null});
+ }
+ if(p.startsWith('/api/')){
+  const who=owner(req);
+  if(m==='GET'&&p==='/api/files')return send(res,200,{files:db.prepare('SELECT * FROM files WHERE owner=? ORDER BY created_at DESC LIMIT 200').all(who).map(view)});
+  if(m==='GET'&&p==='/api/audit')return send(res,200,{events:db.prepare('SELECT file_id AS fileId,action,created_at AS createdAt FROM audit WHERE owner=? ORDER BY id DESC LIMIT 40').all(who)});
+  if(m==='POST'&&p==='/api/files')return upload(req,res,who,url);
+  const match=p.match(/^\/api\/files\/([a-f0-9-]{36})(?:\/(download|shares|ask|retry))?(?:\/([a-f0-9-]{36}))?$/);
+  if(match){
+   const [,id,action,shareId]=match,f=owned(id,who);
+   if(m==='GET'&&!action)return send(res,200,view(f));
+   if(m==='GET'&&action==='download'){log(who,id,'owner:download-request');return download(res,f);}
+   if(m==='GET'&&action==='shares'&&!shareId)return send(res,200,{shares:db.prepare('SELECT id,expires_at AS expiresAt,include_summary AS includeSummary,revoked,downloads,created_at AS createdAt FROM shares WHERE file_id=? ORDER BY created_at DESC').all(id)});
+   if(m==='POST'&&action==='shares'&&!shareId){
+    requireReady(f);const b=await body(req),hours=Number(b.hours??24);check([1,24,168].includes(hours),400,'Expiry must be 1, 24 or 168 hours');
+    const t=token(),sid=uuid(),now=Date.now();db.prepare('INSERT INTO shares(id,file_id,token_hash,expires_at,include_summary,created_at) VALUES(?,?,?,?,?,?)').run(sid,id,hash(t),now+hours*3600000,b.includeSummary===true?1:0,now);
+    log(who,id,'share:created');return send(res,201,{id:sid,token:t,expiresAt:now+hours*3600000});
+   }
+   if(m==='DELETE'&&action==='shares'&&shareId){
+    check(db.prepare('UPDATE shares SET revoked=1 WHERE id=? AND file_id=?').run(shareId,id).changes,404,'Share not found');log(who,id,'share:revoked');return send(res,200,{ok:true});
+   }
+   if(m==='POST'&&action==='ask'){
+    requireReady(f);limit('ask:'+who,12);const b=await body(req);
+    check(typeof b.question==='string'&&b.question.trim().length>=3&&b.question.length<=500,400,'Question must be 3–500 characters');
+    check(f.intelligence_state==='complete'&&f.document_text,409,'Document text is unavailable');
+    const sensitive=Object.values(json(f.scan_report)?.sensitive||{}).some(n=>n>0);
+    return send(res,200,await answerQuestion(f.document_text,b.question.trim(),f.ai_opt_in===1&&!sensitive&&b.useCloud===true));
+   }
+   if(m==='POST'&&action==='retry'){
+    check(f.state==='failed'||(f.state==='ready'&&f.intelligence_state==='failed'),409,'Only failed jobs can be retried');
+    const isReady=f.state==='ready';db.prepare('UPDATE files SET state=?,intelligence_state=?,attempts=0,next_run=0,lease_until=0,claim_id=NULL,error=NULL,updated_at=? WHERE id=?').run(isReady?'ready':'queued',isReady?'processing':'pending',Date.now(),id);
+    log(who,id,'job:manual-retry');return send(res,202,view(owned(id,who)));
+   }
+   if(m==='DELETE'&&!action){
+    // DB removal immediately invalidates all shares, even if disk cleanup fails.
+    db.prepare('DELETE FROM files WHERE id=? AND owner=?').run(id,who);log(who,id,'file:deleted');
+    await fsp.unlink(objectPath(id)).catch(err=>console.error('[api] object cleanup:',err.code));return send(res,200,{ok:true});
+   }
+  }
+  throw new ApiError(404,'Endpoint not found');
+ }
+ const staticFiles={'/':'index.html','/share':'share.html','/style.css':'style.css','/app.js':'app.js','/share.js':'share.js'};
+ if(m==='GET'&&staticFiles[p]){
+  const file=staticFiles[p],type=file.endsWith('.css')?'text/css':file.endsWith('.js')?'text/javascript':'text/html';
+  res.writeHead(200,{...headers,'Content-Type':type+'; charset=utf-8'});return res.end(await fsp.readFile(path.join(root,file)));
+ }
+ throw new ApiError(404,'Not found');
+}
+const server=http.createServer((req,res)=>{
+ const start=Date.now();res.on('finish',()=>{if(req.url.startsWith('/api/')&&res.statusCode>=500)console.error('[api]',req.method,res.statusCode,Date.now()-start+'ms');});
+ route(req,res).catch(e=>{if(!e.status)console.error('[api]',e.code||e.name);send(res,e.status||500,{error:e.status?e.message:'Internal server error'});});
+});
+server.requestTimeout=120000;server.headersTimeout=15000;server.listen(config.port,config.host,()=>console.log('[api] http://'+config.host+':'+config.port));
+function close(){server.close(()=>{db.close();process.exit(0);});setTimeout(()=>process.exit(1),5000).unref();}
+process.on('SIGINT',close);process.on('SIGTERM',close);

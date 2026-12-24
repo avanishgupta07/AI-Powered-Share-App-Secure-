@@ -1,0 +1,24 @@
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - quicksend_data:/app/data
+    environment:
+      SCAN_MODE: ${SCAN_MODE:-demo}
+      CLAM_HOST: clamav
+      CLAM_PORT: 3310
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_BASE_URL: ${AI_BASE_URL:-https://api.openai.com/v1}
+      AI_MODEL: ${AI_MODEL:-}
+    restart: unless-stopped
+  clamav:
+    image: clamav/clamav:stable
+    profiles: ["security"]
+    volumes:
+      - clamav_signatures:/var/lib/clamav
+    restart: unless-stopped
+volumes:
+  quicksend_data:
+  clamav_signatures:

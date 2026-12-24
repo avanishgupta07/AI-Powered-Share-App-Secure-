@@ -1,0 +1,2 @@
+QUICKSEND_DEMO_THREAT
+This is an inert text marker written for automated testing. It is not malware.

@@ -1,0 +1,14 @@
+{
+  "name": "quicksend-ai",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Secure document sharing and intelligence lab",
+  "engines": {"node": ">=22.13.0"},
+  "scripts": {
+    "start": "node src/start.mjs",
+    "api": "node src/server.mjs",
+    "worker": "node src/worker.mjs",
+    "test": "node --test tests/unit.test.mjs tests/integration.test.mjs"
+  }
+}
