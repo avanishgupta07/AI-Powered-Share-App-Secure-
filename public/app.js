@@ -12,9 +12,26 @@ async function api(path,options={},auth=true){
  if(!r.ok){let m='Request failed ('+r.status+')';try{m=(await r.json()).error||m;}catch{}throw Error(m);}
  return r.json();
 }
-async function session(){
- if(token){try{await api('/api/files');return;}catch(e){if(!e.message.includes('token'))throw e;}}
- token=(await api('/api/session',{method:'POST'},false)).token;localStorage.setItem('quicksend-workspace',token);
+async function session() {
+  if (token) {
+    try {
+      await api('/api/files');
+      return;
+    } catch (e) {
+      if (!e.message.includes('token')) throw e;
+    }
+  }
+
+  const inviteCode = cfg.inviteRequired
+    ? (window.prompt('Enter your QuickSend demo access code') || '')
+    : '';
+
+  token = (await api('/api/session', {
+    method: 'POST',
+    body: JSON.stringify({ inviteCode })
+  }, false)).token;
+
+  localStorage.setItem('quicksend-workspace', token);
 }
 const stateLabel=f=>f.state==='ready'&&f.security?.verdict==='demo-approved'?'Demo approved':f.state==='ready'?'Ready':f.state==='queued'?'Queued':f.state==='scanning'?'Scanning':f.state==='blocked'?'Blocked':'Failed';
 const stateTag=f=>el('span',stateLabel(f),'tag '+(f.state==='ready'?(f.security?.verdict==='demo-approved'?'amber':'green'):['queued','scanning'].includes(f.state)?'blue':'red'));
