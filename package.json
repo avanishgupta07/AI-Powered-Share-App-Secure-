@@ -4,11 +4,17 @@
   "private": true,
   "type": "module",
   "description": "Secure document sharing and intelligence lab",
-  "engines": {"node": ">=22.13.0"},
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "scripts": {
     "start": "node src/start.mjs",
     "api": "node src/server.mjs",
     "worker": "node src/worker.mjs",
     "test": "node --test tests/unit.test.mjs tests/integration.test.mjs"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.121.0",
+    "pg": "^8.23.1"
   }
 }
