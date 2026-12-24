@@ -26,10 +26,12 @@ const root = fileURLToPath(
 
 const inviteCode = process.env.DEMO_ACCESS_CODE || '';
 
-if (
-  (process.env.RENDER === 'true' || inviteCode) &&
-  inviteCode.length < 32
-) {
+// if (
+//   (process.env.RENDER === 'true' || inviteCode) &&
+//   inviteCode.length < 32
+// ) 
+if (inviteCode && inviteCode.length < 32)
+{
   throw new Error(
     'DEMO_ACCESS_CODE must be at least 32 characters'
   );
