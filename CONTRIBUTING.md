@@ -1,0 +1,25 @@
+# Contributing to QuickSend AI
+
+Thank you for your interest in contributing to QuickSend AI!
+
+## How to Contribute
+
+1. Fork the repository.
+2. Create a new branch for your changes.
+3. Make your changes and test them.
+4. Keep commits focused and write clear commit messages.
+5. Open a pull request describing what you changed.
+
+## Guidelines
+
+- Follow the existing project structure and coding style.
+- Keep changes small and focused.
+- Update documentation when necessary.
+- Do not commit API keys, passwords, or other secrets.
+- Include relevant tests when changing application behavior.
+
+## Reporting Issues
+
+When reporting a bug, include steps to reproduce it, expected behavior, and actual behavior.
+
+Thank you for helping improve QuickSend AI!
