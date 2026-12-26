@@ -23,3 +23,9 @@ Thank you for your interest in contributing to QuickSend AI!
 When reporting a bug, include steps to reproduce it, expected behavior, and actual behavior.
 
 Thank you for helping improve QuickSend AI!
+## Code Review Guidelines
+
+- Keep changes focused and easy to understand.
+- Include relevant tests for code changes.
+- Update documentation when necessary.
+- Avoid committing credentials or sensitive information.
