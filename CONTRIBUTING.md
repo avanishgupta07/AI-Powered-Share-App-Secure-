@@ -23,3 +23,12 @@ Thank you for your interest in contributing to QuickSend AI!
 When reporting a bug, include steps to reproduce it, expected behavior, and actual behavior.
 
 Thank you for helping improve QuickSend AI!
+## Pull Request Checklist
+
+Before submitting a pull request:
+
+- [ ] Explain the purpose of the change.
+- [ ] Keep the change focused and easy to review.
+- [ ] Run the relevant tests.
+- [ ] Update documentation if behavior or setup instructions change.
+- [ ] Confirm that no secrets or personal data are included.
